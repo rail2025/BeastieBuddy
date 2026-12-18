@@ -1,3 +1,4 @@
+using BeastieBuddy.Localization;
 using BeastieBuddy.Data;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -43,7 +44,7 @@ namespace BeastieBuddy.Windows
         {
             if (bestiaryManager.Data?.Beasts == null || !bestiaryManager.IsLoaded)
             {
-                ImGui.Text("Loading Combat Lab data...");
+                ImGui.Text(Loc.T("Loading Combat Lab data..."));
                 return;
             }
 
@@ -59,13 +60,13 @@ namespace BeastieBuddy.Windows
             bool stateChanged = false;
 
             ImGui.SetNextItemWidth(120);
-            using (var combo = ImRaii.Combo("Weakness", Weaknesses[selectedWeakness]))
+            using (var combo = ImRaii.Combo(Loc.Label("Weakness"), Loc.T(Weaknesses[selectedWeakness])))
             {
                 if (combo)
                 {
                     for (int i = 0; i < Weaknesses.Length; i++)
                     {
-                        if (ImGui.Selectable(Weaknesses[i], selectedWeakness == i))
+                        if (ImGui.Selectable(Loc.Label(Weaknesses[i]), selectedWeakness == i))
                         {
                             selectedWeakness = i;
                             stateChanged = true;
@@ -76,7 +77,7 @@ namespace BeastieBuddy.Windows
 
             ImGui.SameLine();
             ImGui.SetNextItemWidth(70);
-            if (ImGui.InputFloat("Mult", ref weaknessMultiplier, 0f, 0f, "%.2f"))
+            if (ImGui.InputFloat(Loc.Label("Mult"), ref weaknessMultiplier, 0f, 0f, "%.2f"))
             {
                 weaknessMultiplier = Math.Clamp(weaknessMultiplier, 1.0f, 2.0f);
                 stateChanged = true;
@@ -84,13 +85,13 @@ namespace BeastieBuddy.Windows
 
             ImGui.SameLine();
             ImGui.SetNextItemWidth(140);
-            using (var boardCombo = ImRaii.Combo("Board", BoardLabels[selectedBoardIndex]))
+            using (var boardCombo = ImRaii.Combo(Loc.Label("Board"), Loc.T(BoardLabels[selectedBoardIndex])))
             {
                 if (boardCombo)
                 {
                     for (int i = 0; i < BoardLabels.Length; i++)
                     {
-                        if (ImGui.Selectable(BoardLabels[i], selectedBoardIndex == i))
+                        if (ImGui.Selectable(Loc.Label(BoardLabels[i]), selectedBoardIndex == i))
                         {
                             selectedBoardIndex = i;
                             stateChanged = true;
@@ -99,8 +100,7 @@ namespace BeastieBuddy.Windows
                 }
             }
 
-            ImGui.SameLine();
-            string vulnLabel = activeVulnerabilities.Count > 0 ? $"Vulns ({activeVulnerabilities.Count})###vulnBtn" : "Status Vulns...###vulnBtn";
+            string vulnLabel = activeVulnerabilities.Count > 0 ? Loc.F("Vulns ({0})", activeVulnerabilities.Count) + "###vulnBtn" : Loc.Label("Status Vulns...", "vulnBtn");
             if (ImGui.Button(vulnLabel))
             {
                 ImGui.OpenPopup("VulnPopup");
@@ -111,7 +111,7 @@ namespace BeastieBuddy.Windows
                 foreach (var vuln in StatusVulnerabilities)
                 {
                     bool isChecked = activeVulnerabilities.Contains(vuln);
-                    if (ImGui.Checkbox(vuln, ref isChecked))
+                    if (ImGui.Checkbox(Loc.Label(vuln), ref isChecked))
                     {
                         if (isChecked) activeVulnerabilities.Add(vuln);
                         else activeVulnerabilities.Remove(vuln);
@@ -133,7 +133,7 @@ namespace BeastieBuddy.Windows
             if (!table) return;
 
             for (int i = 0; i < 3; i++)
-                ImGui.TableSetupColumn($"Slot {i + 1}");
+                ImGui.TableSetupColumn(Loc.F("Slot {0}", i + 1));
 
             ImGui.TableHeadersRow();
             ImGui.TableNextRow();
@@ -147,14 +147,14 @@ namespace BeastieBuddy.Windows
                 bool isSelected = selectedSlot == slotIdx;
 
                 string beastId = crucibleManager.Loadout[slotIdx] ?? string.Empty;
-                string beastName = "Empty";
+                string beastName = Loc.T("Empty");
                 uint iconId = 0;
 
                 if (!string.IsNullOrEmpty(beastId) && int.TryParse(beastId, out var parsedId))
                 {
                     if (beasts.TryGetValue(parsedId, out var beast) && beast != null)
                     {
-                        beastName = beast.Name;
+                        beastName = Plugin.GameNames.Mob(beast.Name);
                         iconId = beast.IconId;
                     }
                 }
@@ -162,7 +162,7 @@ namespace BeastieBuddy.Windows
                 if (isSelected)
                     ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.9f, 1.0f, 1.0f));
 
-                if (ImGui.Selectable($"{beastName}##slotSelect_{slotIdx}", isSelected, ImGuiSelectableFlags.AllowItemOverlap))
+                if (ImGui.Selectable($"{beastName}###slotSelect_{slotIdx}", isSelected, ImGuiSelectableFlags.AllowItemOverlap))
                 {
                     selectedSlot = slotIdx;
                     TriggerUpdate();
@@ -195,39 +195,60 @@ namespace BeastieBuddy.Windows
         private void DrawCandidates()
         {
             if (crucibleManager.IsOptimized)
-                ImGui.TextColored(new Vector4(0.4f, 0.85f, 0.4f, 1f), $"[Optimized Rank Order: Slot {selectedSlot + 1}]");
+                ImGui.TextColored(new Vector4(0.4f, 0.85f, 0.4f, 1f), Loc.F("[Optimized Rank Order: Slot {0}]", selectedSlot + 1));
             else
-                ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), $"[Baseline Rank Order: Slot {selectedSlot + 1}]");
+                ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), Loc.F("[Baseline Rank Order: Slot {0}]", selectedSlot + 1));
 
             ImGui.SameLine();
             ImGui.SetNextItemWidth(100);
-            using (var kinCombo = ImRaii.Combo("##kinFilter", selectedKin))
+            using (var kinCombo = ImRaii.Combo("##kinFilter", Loc.T(selectedKin)))
             {
                 if (kinCombo)
                 {
                     foreach (var k in Classifications)
                     {
-                        if (ImGui.Selectable(k, selectedKin == k))
+                        if (ImGui.Selectable(Loc.Label(k), selectedKin == k))
                             selectedKin = k;
                     }
                 }
             }
 
-            using var child = ImRaii.Child("CrucibleCandidatesRegion", new Vector2(0, 0), true);
-            if (!child) return;
-
-            using var table = ImRaii.Table("CrucibleCandidatesTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
-            if (!table) return;
-
-            ImGui.TableSetupColumn("Rank", ImGuiTableColumnFlags.WidthFixed, 45);
-            ImGui.TableSetupColumn("Icon", ImGuiTableColumnFlags.WidthFixed, 24);
-            ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Kin", ImGuiTableColumnFlags.WidthFixed, 80);
-            ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed, 50);
-            ImGui.TableHeadersRow();
-
             var currentRankingsSnapshot = crucibleManager.CurrentRankings;
             var beasts = bestiaryManager.Data.Beasts;
+
+            // Fit translated headings, all kin labels and the complete action
+            // button. Keep defaults independent of the current rank/filter.
+            var style = ImGui.GetStyle();
+            float rankWidth = MathF.Max(ImGui.CalcTextSize(Loc.T("Rank")).X,
+                ImGui.CalcTextSize($"#{beasts.Count}").X) + 2;
+            float iconWidth = MathF.Max(ImGui.CalcTextSize(Loc.T("Icon")).X, 20) + 2;
+            float kinWidth = MathF.Ceiling(beasts.Values.Select(beast => beast.Classification)
+                .Distinct(StringComparer.Ordinal)
+                .Select(kin => ImGui.CalcTextSize(Loc.T(kin)).X)
+                .Append(ImGui.CalcTextSize(Loc.T("Kin")).X).Max()) + 2;
+            float actionWidth = MathF.Max(ImGui.CalcTextSize(Loc.T("Action")).X,
+                ImGui.CalcTextSize(Loc.T("Assign")).X + 2 * style.FramePadding.X) + 2;
+            float minimumNameWidth = 12 * ImGui.GetFontSize();
+            float minimumTableWidth = rankWidth + iconWidth + minimumNameWidth + kinWidth +
+                actionWidth + 10 * style.CellPadding.X + 2;
+
+            // Like the bestiary list, share draggable column boundaries across
+            // rows and scroll horizontally rather than cutting off columns.
+            // New language/font sizes start with freshly measured defaults.
+            using var table = ImRaii.Table($"CrucibleCandidatesTable_{Loc.Language}_{ImGui.GetFontSize():F2}", 5,
+                ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Resizable |
+                ImGuiTableFlags.BordersOuter | ImGuiTableFlags.BordersInnerV |
+                ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY | ImGuiTableFlags.NoSavedSettings,
+                Vector2.Zero, Math.Max(minimumTableWidth, ImGui.GetContentRegionAvail().X - style.ScrollbarSize));
+            if (!table) return;
+
+            ImGui.TableSetupColumn(Loc.T("Rank"), ImGuiTableColumnFlags.WidthFixed, rankWidth);
+            ImGui.TableSetupColumn(Loc.T("Icon"), ImGuiTableColumnFlags.WidthFixed, iconWidth);
+            ImGui.TableSetupColumn(Loc.T("Name"), ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn(Loc.T("Kin"), ImGuiTableColumnFlags.WidthFixed, kinWidth);
+            ImGui.TableSetupColumn(Loc.T("Action"), ImGuiTableColumnFlags.WidthFixed, actionWidth);
+            ImGui.TableSetupScrollFreeze(0, 1);
+            ImGui.TableHeadersRow();
 
             int displayRank = 1;
             foreach (var idStr in currentRankingsSnapshot)
@@ -261,18 +282,29 @@ namespace BeastieBuddy.Windows
                 }
 
                 ImGui.TableNextColumn();
-                ImGui.Text(beast.Name);
+                DrawCandidateText(Plugin.GameNames.Mob(beast.Name));
 
                 ImGui.TableNextColumn();
-                ImGui.TextDisabled(beast.Classification);
+                DrawCandidateText(Loc.T(beast.Classification), disabled: true);
 
                 ImGui.TableNextColumn();
-                if (ImGui.SmallButton($"Assign##assign_{id}"))
+                if (ImGui.SmallButton(Loc.Label("Assign", $"assign_{id}")))
                 {
                     crucibleManager.SetSlot(selectedSlot, idStr);
                     TriggerUpdate();
                 }
             }
+        }
+
+        private static void DrawCandidateText(string text, bool disabled = false)
+        {
+            float availableWidth = ImGui.GetContentRegionAvail().X;
+            if (disabled)
+                ImGui.TextDisabled(text);
+            else
+                ImGui.TextUnformatted(text);
+            if (ImGui.IsItemHovered() && ImGui.CalcTextSize(text).X > availableWidth)
+                ImGui.SetTooltip(text);
         }
 
         private void TriggerUpdate()

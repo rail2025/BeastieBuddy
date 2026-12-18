@@ -9,7 +9,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 
 namespace BeastieBuddy.VfxSystem;
 
@@ -27,9 +26,9 @@ internal unsafe class Vfx : IDisposable
     private readonly delegate* unmanaged<VfxStruct*, nint> _staticVfxRemove;
 
     private Plugin PluginInstance { get; }
-    internal SemaphoreSlim Mutex { get; } = new(1, 1);
+    private readonly object queueLock = new();
     internal Dictionary<Guid, nint> Spawned { get; } = [];
-    private Queue<IQueueAction> Queue { get; } = [];
+    private VfxActionQueue Queue { get; } = new();
     private bool _disposed;
     private readonly Stopwatch _queueTimer = Stopwatch.StartNew();
     private IGameInteropProvider GameInteropProvider { get; }
@@ -49,10 +48,13 @@ internal unsafe class Vfx : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         Framework.Update -= HandleQueues;
-        RemoveAllSync();
+        lock (queueLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            RemoveAllSync();
+        }
     }
 
     private void HandleQueues(IFramework _) => HandleQueues();
@@ -62,60 +64,66 @@ internal unsafe class Vfx : IDisposable
         _queueTimer.Restart();
         while (_queueTimer.Elapsed < TimeSpan.FromMilliseconds(1))
         {
-            if (!Queue.TryDequeue(out var action)) return;
-
-            switch (action)
+            // Dequeue and execute under the same lock as cancellation, so a
+            // marker cannot slip between a clear and its native spawn.
+            lock (queueLock)
             {
-                case AddQueueAction add:
-                    using (Mutex.With())
-                    {
+                if (_disposed || !Queue.TryDequeue(out var action)) return;
+
+                switch (action)
+                {
+                    case AddQueueAction add:
                         if (Spawned.Remove(add.Id, out var existing))
                             Queue.Enqueue(new RemoveRawQueueAction(existing));
 
                         var vfx = SpawnStatic(add.Path, add.Position, add.Rotation);
                         if (vfx != null) Spawned[add.Id] = (nint)vfx;
-                    }
-                    break;
+                        break;
 
-                case RemoveQueueAction remove:
-                    using (Mutex.With())
-                    {
+                    case RemoveQueueAction remove:
                         if (Spawned.Remove(remove.Id, out var ptr))
                             RemoveStatic((VfxStruct*)ptr);
-                    }
-                    break;
+                        break;
 
-                case RemoveRawQueueAction remove:
-                    RemoveStatic((VfxStruct*)remove.Pointer);
-                    break;
+                    case RemoveRawQueueAction remove:
+                        RemoveStatic((VfxStruct*)remove.Pointer);
+                        break;
+                }
             }
         }
     }
 
     internal void RemoveAllSync()
     {
-        using var guard = Mutex.With();
-        foreach (var spawned in Spawned.Values.ToArray())
-            RemoveStatic((VfxStruct*)spawned);
-        Spawned.Clear();
+        lock (queueLock)
+        {
+            Queue.ReplaceWithRemovals(Spawned.Keys);
+            while (Queue.TryDequeue(out var action))
+            {
+                if (action is RemoveQueueAction remove && Spawned.Remove(remove.Id, out var ptr))
+                    RemoveStatic((VfxStruct*)ptr);
+                else if (action is RemoveRawQueueAction raw)
+                    RemoveStatic((VfxStruct*)raw.Pointer);
+            }
+        }
     }
 
     internal void QueueSpawn(Guid id, string path, Vector3 pos, Quaternion rotation)
     {
-        using var guard = Mutex.With();
-        Queue.Enqueue(new AddQueueAction(id, path, pos, rotation));
+        lock (queueLock)
+            if (!_disposed) Queue.Enqueue(new AddQueueAction(id, path, pos, rotation));
     }
 
     internal void QueueRemove(Guid id)
     {
-        using var guard = Mutex.With();
-        Queue.Enqueue(new RemoveQueueAction(id));
+        lock (queueLock)
+            if (!_disposed) Queue.Enqueue(new RemoveQueueAction(id));
     }
 
     internal void QueueRemoveAll()
     {
-        using var guard = Mutex.With();
-        foreach (var id in Spawned.Keys) Queue.Enqueue(new RemoveQueueAction(id));
+        lock (queueLock)
+            if (!_disposed) Queue.ReplaceWithRemovals(Spawned.Keys);
     }
 
     private VfxStruct* SpawnStatic(string path, Vector3 pos, Quaternion rotation)
@@ -186,8 +194,3 @@ internal unsafe class Vfx : IDisposable
         [FieldOffset(0x26C)] public float Alpha;
     }
 }
-
-internal interface IQueueAction;
-internal sealed record AddQueueAction(Guid Id, string Path, Vector3 Position, Quaternion Rotation) : IQueueAction;
-internal sealed record RemoveQueueAction(Guid Id) : IQueueAction;
-internal sealed record RemoveRawQueueAction(nint Pointer) : IQueueAction;

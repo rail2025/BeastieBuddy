@@ -1,3 +1,4 @@
+using BeastieBuddy.Localization;
 using BeastieBuddy.Data;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -25,7 +26,8 @@ namespace BeastieBuddy.Windows
         private readonly string[] filterElements = { "Fire", "Ice", "Wind", "Earth", "Lightning", "Water", "Slashing", "Blunt", "Piercing" };
         private readonly string[] filterClassifications = { "Beastkin", "Vilekin", "Cloudkin", "Seedkin", "Wavekin", "Scalekin", "Soulkin", "Ashkin" };
         private readonly string[] filterStatus = { "Slow", "Paralyze", "Silence", "Interrupt", "Blind", "Knockdown", "Sleep", "Bind", "Heavy", "Doom", "Death", "Poison", "Paralysis" };
-        private readonly string[] filterLocations; 
+        private string[] FilterLocations => bestiaryManager.Data.Beasts.Values.Select(b => b.Location)
+            .Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l).ToArray();
         private readonly HashSet<string> activeFilters = new();
         private readonly HashSet<string> statusEffectKeywords = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -68,17 +70,13 @@ namespace BeastieBuddy.Windows
             this.bestiaryManager = bestiaryManager;
             this.configuration = configuration;
             this.textureProvider = textureProvider;
-
-            filterLocations = bestiaryManager.Data.Beasts.Values.Select(b => b.Location)
-                .Where(l => !string.IsNullOrWhiteSpace(l))
-                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l).ToArray();
         }
 
         public void Draw()
         {
             if (!bestiaryManager.IsLoaded)
             {
-                ImGui.Text("Loading Beastmaster Journal...");
+                ImGui.Text(Loc.T("Loading Beastmaster Journal..."));
                 return;
             }
             float delta = ImGui.GetIO().DeltaTime;
@@ -88,8 +86,8 @@ namespace BeastieBuddy.Windows
             using var table = ImRaii.Table("BestiaryV2Table", 2, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.Resizable);
             if (!table) return;
 
-            ImGui.TableSetupColumn("Collection", ImGuiTableColumnFlags.WidthStretch, 0.55f);
-            ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+            ImGui.TableSetupColumn(Loc.T("Collection"), ImGuiTableColumnFlags.WidthStretch, 0.55f);
+            ImGui.TableSetupColumn(Loc.T("Details"), ImGuiTableColumnFlags.WidthStretch, 0.45f);
             ImGui.TableNextRow();
 
             ImGui.TableNextColumn();
@@ -107,11 +105,11 @@ namespace BeastieBuddy.Windows
 
         private void DrawHeader()
         {
-            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), "BEASTMASTER JOURNAL");
+            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), Loc.T("BEASTMASTER JOURNAL"));
             ImGui.Spacing();
 
             float progress = configuration.TamedBeasts.Count / 50f;
-            ImGui.ProgressBar(progress, new Vector2(-1, 18), $"{configuration.TamedBeasts.Count}/50 Captured");
+            ImGui.ProgressBar(progress, new Vector2(-1, 18), Loc.F("{0}/50 Captured", configuration.TamedBeasts.Count));
 
             string rank = progress switch
             {
@@ -121,7 +119,7 @@ namespace BeastieBuddy.Windows
                 _ => "Living Bestiary"
             };
 
-            ImGui.TextColored(new Vector4(0.6f, 0.9f, 1f, 1f), rank);
+            ImGui.TextColored(new Vector4(0.6f, 0.9f, 1f, 1f), Loc.T(rank));
             ImGui.Separator();
         }
 
@@ -129,32 +127,31 @@ namespace BeastieBuddy.Windows
         {
             float scale = ImGui.GetIO().FontGlobalScale;
 
-            ImGui.RadioButton("All", ref captureFilterIndex, 0);
+            ImGui.RadioButton(Loc.Label("All"), ref captureFilterIndex, 0);
             ImGui.SameLine();
-            ImGui.RadioButton("Captured", ref captureFilterIndex, 1);
+            ImGui.RadioButton(Loc.Label("Captured"), ref captureFilterIndex, 1);
             ImGui.SameLine();
-            ImGui.RadioButton("Uncaptured", ref captureFilterIndex, 2);
+            ImGui.RadioButton(Loc.Label("Uncaptured"), ref captureFilterIndex, 2);
 
-            ImGui.SameLine();
             int layoutSelection = configuration.UseCardLayout ? 1 : 0;
-            if (ImGui.RadioButton("List", ref layoutSelection, 0))
+            if (ImGui.RadioButton(Loc.Label("List"), ref layoutSelection, 0))
             {
                 configuration.UseCardLayout = false;
                 configuration.Save();
             }
 
             ImGui.SameLine();
-            if (ImGui.RadioButton("Cards", ref layoutSelection, 1))
+            if (ImGui.RadioButton(Loc.Label("Cards"), ref layoutSelection, 1))
             {
                 configuration.UseCardLayout = true;
                 configuration.Save();
             }
 
             ImGui.SetNextItemWidth(150 * scale);
-            ImGui.InputTextWithHint("##beastFilter", "Search beasts...", ref filterText, 100);
+            ImGui.InputTextWithHint("##beastFilter", Loc.T("Search beasts..."), ref filterText, 100);
 
             ImGui.SameLine();
-            if (ImGui.Button(activeFilters.Count > 0 ? $"Filters ({activeFilters.Count})###filterBtn" : "Filters...###filterBtn"))
+            if (ImGui.Button(activeFilters.Count > 0 ? Loc.F("Filters ({0})", activeFilters.Count) + "###filterBtn" : Loc.Label("Filters...", "filterBtn")))
             {
                 ImGui.OpenPopup("FilterPopup");
             }
@@ -163,10 +160,10 @@ namespace BeastieBuddy.Windows
             {
                 if (ImGui.BeginTable("FilterTable", 4, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingFixedFit))
                 {
-                    ImGui.TableSetupColumn("Elements");
-                    ImGui.TableSetupColumn("Classifications");
-                    ImGui.TableSetupColumn("Status");
-                    ImGui.TableSetupColumn("Location");
+                    ImGui.TableSetupColumn(Loc.T("Elements"));
+                    ImGui.TableSetupColumn(Loc.T("Classifications"));
+                    ImGui.TableSetupColumn(Loc.T("Status"));
+                    ImGui.TableSetupColumn(Loc.T("Location"));
                     ImGui.TableHeadersRow();
 
                     ImGui.TableNextRow();
@@ -175,27 +172,27 @@ namespace BeastieBuddy.Windows
                     foreach (var opt in filterElements)
                     {
                         bool isSel = activeFilters.Contains(opt);
-                        if (ImGui.Checkbox(opt, ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
+                        if (ImGui.Checkbox(Loc.Label(opt), ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
                     }
 
                     ImGui.TableNextColumn();
                     foreach (var opt in filterClassifications)
                     {
                         bool isSel = activeFilters.Contains(opt);
-                        if (ImGui.Checkbox(opt, ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
+                        if (ImGui.Checkbox(Loc.Label(opt), ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
                     }
 
                     ImGui.TableNextColumn();
                     foreach (var opt in filterStatus)
                     {
                         bool isSel = activeFilters.Contains(opt);
-                        if (ImGui.Checkbox(opt, ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
+                        if (ImGui.Checkbox(Loc.Label(opt), ref isSel)) { if (isSel) activeFilters.Add(opt); else activeFilters.Remove(opt); }
                     }
                     ImGui.TableNextColumn();
-                    foreach (var opt in filterLocations)
+                    foreach (var opt in FilterLocations)
                     {
                         bool isSel = activeFilters.Contains(opt);
-                        if (ImGui.Checkbox(opt, ref isSel))
+                        if (ImGui.Checkbox(Plugin.GameNames.Location(opt) + "###location_" + opt, ref isSel))
                         {
                             if (isSel) activeFilters.Add(opt);
                             else activeFilters.Remove(opt);
@@ -205,9 +202,9 @@ namespace BeastieBuddy.Windows
                 }
 
                 ImGui.Separator();
-                if (ImGui.Button("Reset All")) activeFilters.Clear();
+                if (ImGui.Button(Loc.Label("Reset All"))) activeFilters.Clear();
                 ImGui.SameLine();
-                if (ImGui.Button("Apply/Close")) ImGui.CloseCurrentPopup();
+                if (ImGui.Button(Loc.Label("Apply/Close"))) ImGui.CloseCurrentPopup();
 
                 ImGui.EndPopup();
             }
@@ -222,7 +219,7 @@ namespace BeastieBuddy.Windows
             {
                 var beast = kvp.Value;
                 if (!string.IsNullOrEmpty(filter) &&
-                    !beast.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    !Plugin.GameNames.MobMatches(beast.Name, filter))
                     continue;
 
                 if (activeFilters.Count > 0)
@@ -260,21 +257,42 @@ namespace BeastieBuddy.Windows
         private void DrawList()
         {
             var beasts = GetFilteredBeasts();
-            using var child = ImRaii.Child("BestiaryList", new Vector2(0, 0), true);
-            if (!child) return;
+            // Measure all journal entries, not just the current filter, so the
+            // default widths are sufficient and do not jump when filtering.
+            var allBeasts = bestiaryManager.Data.Beasts.Values;
+            float classificationWidth = MeasureListColumn("Classification",
+                allBeasts.Select(beast => beast.Classification));
+            float elementWidth = MeasureListColumn("Element",
+                allBeasts.Select(beast => beast.AutoAttackElement));
+            var style = ImGui.GetStyle();
+            float checkWidth = ImGui.GetFrameHeight();
+            float teleportWidth = 16 + 2 * style.FramePadding.X;
+            float minimumNameWidth = 10 * ImGui.GetFontSize();
+            float minimumTableWidth = checkWidth + minimumNameWidth + classificationWidth +
+                elementWidth + teleportWidth + 10 * style.CellPadding.X + 2;
+
+            // A single table shares column boundaries across every row. The
+            // language and font size reset the defaults when either changes.
+            using var table = ImRaii.Table($"BestiaryList_{Loc.Language}_{ImGui.GetFontSize():F2}", 5,
+                ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Resizable |
+                ImGuiTableFlags.BordersOuter | ImGuiTableFlags.BordersInnerV |
+                ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY | ImGuiTableFlags.NoSavedSettings,
+                Vector2.Zero, Math.Max(minimumTableWidth, ImGui.GetContentRegionAvail().X - style.ScrollbarSize));
+            if (!table) return;
+
+            ImGui.TableSetupColumn("##check", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoResize, checkWidth);
+            ImGui.TableSetupColumn(Loc.T("Name"), ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn(Loc.T("Classification"), ImGuiTableColumnFlags.WidthFixed, classificationWidth);
+            ImGui.TableSetupColumn(Loc.T("Element"), ImGuiTableColumnFlags.WidthFixed, elementWidth);
+            ImGui.TableSetupColumn("##teleport", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoResize, teleportWidth);
+            ImGui.TableSetupScrollFreeze(0, 1);
+            ImGui.TableHeadersRow();
+
             foreach (var kvp in beasts)
             {
                 var id = kvp.Key;
                 var beast = kvp.Value;
                 bool isTamed = configuration.TamedBeasts.Contains(id);
-
-                using var row = ImRaii.Table($"##row{id}", 4, ImGuiTableFlags.SizingFixedFit);
-                if (!row) continue;
-                ImGui.TableSetupColumn("Check", ImGuiTableColumnFlags.WidthFixed, 24);
-                ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("Classification", ImGuiTableColumnFlags.WidthFixed, 80);
-                ImGui.TableSetupColumn("Element", ImGuiTableColumnFlags.WidthFixed, 80);
-                ImGui.TableSetupColumn("Teleport", ImGuiTableColumnFlags.WidthFixed, 24);
                 ImGui.TableNextRow();
 
                 ImGui.TableNextColumn();
@@ -287,14 +305,20 @@ namespace BeastieBuddy.Windows
                 ImGui.TableNextColumn();
                 if (isTamed) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.5f, 0.5f, 0.5f, 1f));
                 bool isSelected = selectedBeast?.Key == id;
-                if (ImGui.Selectable($"{id:D2}. {beast.Name}##sel_{id}", isSelected))selectedBeast = kvp;
+                string name = $"{id:D2}. {Plugin.GameNames.Mob(beast.Name)}";
+                if (ImGui.Selectable($"{name}###sel_{id}", isSelected)) selectedBeast = kvp;
                 if (isTamed) ImGui.PopStyleColor();
+                ShowClippedListText(name);
 
                 ImGui.TableNextColumn();
-                ImGui.Text(beast.Classification);
+                string classification = Loc.T(beast.Classification);
+                ImGui.TextUnformatted(classification);
+                ShowClippedListText(classification);
 
                 ImGui.TableNextColumn();
-                ImGui.TextColored(GetElementColor(beast.AutoAttackElement), beast.AutoAttackElement);
+                string element = Loc.T(beast.AutoAttackElement);
+                ImGui.TextColored(GetElementColor(beast.AutoAttackElement), element);
+                ShowClippedListText(element);
 
                 ImGui.TableNextColumn();
                 var teleportIcon = textureProvider.GetFromGameIcon(new GameIconLookup(60453)).GetWrapOrDefault();
@@ -306,9 +330,8 @@ namespace BeastieBuddy.Windows
                         switchToSearchTab(beast.Name);
                         System.Threading.Tasks.Task.Run(async () =>
                         {
-                            await Plugin.Instance.MainWindow.SearchAsync(beast.Name);
-                            var topResult = System.Linq.Enumerable.FirstOrDefault(
-                                Plugin.Instance.MainWindow.Results);
+                            var results = await Plugin.Instance.MainWindow.SearchAsync(beast.Name);
+                            var topResult = System.Linq.Enumerable.FirstOrDefault(results);
                             if (topResult != null)
                             {
                                 Plugin.Instance.TeleportToMob(topResult.TerritoryTypeID, topResult.MapID, topResult.X, topResult.Y);
@@ -318,6 +341,20 @@ namespace BeastieBuddy.Windows
                     ImGui.PopID();
                 }
             }
+        }
+
+        private static float MeasureListColumn(string header, IEnumerable<string> values)
+        {
+            float width = ImGui.CalcTextSize(Loc.T(header)).X;
+            foreach (var value in values.Distinct(StringComparer.Ordinal))
+                width = Math.Max(width, ImGui.CalcTextSize(Loc.T(value)).X);
+            return MathF.Ceiling(width) + 2;
+        }
+
+        private static void ShowClippedListText(string text)
+        {
+            if (ImGui.IsItemHovered() && ImGui.CalcTextSize(text).X > ImGui.GetContentRegionAvail().X)
+                ImGui.SetTooltip(text);
         }
 
         private void DrawCards()
@@ -357,7 +394,7 @@ namespace BeastieBuddy.Windows
 
             ImGui.Spacing();
 
-            ImGui.Text($"Page {currentPage + 1}/{pages}");
+            ImGui.Text(Loc.F("Page {0}/{1}", currentPage + 1, pages));
 
             ImGui.SameLine();
 
@@ -442,8 +479,8 @@ namespace BeastieBuddy.Windows
 
                     System.Threading.Tasks.Task.Run(async () =>
                     {
-                        await Plugin.Instance.MainWindow.SearchAsync(beast.Name);
-                        var topResult = System.Linq.Enumerable.FirstOrDefault(Plugin.Instance.MainWindow.Results);
+                        var results = await Plugin.Instance.MainWindow.SearchAsync(beast.Name);
+                        var topResult = System.Linq.Enumerable.FirstOrDefault(results);
 
                         if (topResult != null)
                         {
@@ -468,12 +505,15 @@ namespace BeastieBuddy.Windows
                 position + new Vector2(8, 75),
                 position + new Vector2(8 + availableNameWidth, 90),
                 true);
-            ImGui.Text(beast.Name);
+            ImGui.Text(Plugin.GameNames.Mob(beast.Name));
             ImGui.PopClipRect();
+            if (hovered) ImGui.SetTooltip(Plugin.GameNames.Mob(beast.Name));
             ImGui.SetCursorScreenPos(position + new Vector2(8, 91));
-            ImGui.Text(beast.Classification);
+            ImGui.PushClipRect(position + new Vector2(8, 91), position + new Vector2(8 + availableNameWidth, 106), true);
+            ImGui.Text(Loc.T(beast.Classification));
+            ImGui.PopClipRect();
             ImGui.SetCursorScreenPos(position + new Vector2(8, 107));
-            ImGui.TextColored(GetElementColor(beast.AutoAttackElement), beast.AutoAttackElement);
+            ImGui.TextColored(GetElementColor(beast.AutoAttackElement), Loc.T(beast.AutoAttackElement));
         }
 
         private void DrawCardFrame(Vector2 position, Vector2 size, Vector4 elementColor, bool selected)
@@ -508,38 +548,38 @@ namespace BeastieBuddy.Windows
             BeastData beast = selectedBeast.Value.Value;
             Vector4 elementColor = GetElementColor(beast.AutoAttackElement);
 
-            ImGui.TextColored(elementColor, $"No. {selectedBeast.Value.Key:D2}");
+            ImGui.TextColored(elementColor, Loc.F("No. {0:D2}", selectedBeast.Value.Key));
             ImGui.SameLine();
-            ImGui.Text(beast.Name);
+            ImGui.Text(Plugin.GameNames.Mob(beast.Name));
             ImGui.Spacing();
 
             DrawCrucibleTop(selectedBeast.Value.Key, beast, elementColor);
             ImGui.Spacing();
 
-            DrawInfoBox("Habitat", $"📍 {beast.Location}", elementColor);
-            DrawInfoBox("Element", beast.AutoAttackElement, elementColor);
+            DrawInfoBox(Loc.T("Habitat"), $"📍 {Plugin.GameNames.Location(beast.Location)}", elementColor);
+            DrawInfoBox(Loc.T("Element"), Loc.T(beast.AutoAttackElement), elementColor);
             ImGui.Spacing();
 
-            if (ImGui.Button("Find Spawn Locations", new Vector2(-1, 30)))
+            if (ImGui.Button(Loc.Label("Find Spawn Locations"), new Vector2(-1, 30)))
             {
                 switchToSearchTab(beast.Name);
             }
 
             ImGui.Spacing();
 
-            DrawAbilityCard("Trick", beast.Trick.Name, beast.Trick.Effect, elementColor, GetTextureWrap($"trick_{beast.AutoAttackElement.ToLower()}"));
-            DrawAbilityCard("Tempered Release", beast.TemperedRelease.Name, beast.TemperedRelease.Effect, new Vector4(1f, 0.7f, 0.3f, 1f), GetTextureWrap("temperedrelease"));
-            DrawAbilityCard("Borrow", beast.Borrow.Name, beast.Borrow.Effect, new Vector4(0.5f, 1f, 0.5f, 1f));
-            DrawAbilityCard("Parting Blow", beast.PartingBlow.Name, beast.PartingBlow.Effect, new Vector4(1f, 0.5f, 0.5f, 1f));
+            DrawAbilityCard("Trick", Plugin.GameNames.Action(beast.Trick.Name), beast.Trick.Effect, elementColor, GetTextureWrap($"trick_{beast.AutoAttackElement.ToLower()}"));
+            DrawAbilityCard("Tempered Release", Plugin.GameNames.Action(beast.TemperedRelease.Name), beast.TemperedRelease.Effect, new Vector4(1f, 0.7f, 0.3f, 1f), GetTextureWrap("temperedrelease"));
+            DrawAbilityCard("Borrow", Plugin.GameNames.Action(beast.Borrow.Name), beast.Borrow.Effect, new Vector4(0.5f, 1f, 0.5f, 1f));
+            DrawAbilityCard("Parting Blow", Plugin.GameNames.Action(beast.PartingBlow.Name), beast.PartingBlow.Effect, new Vector4(1f, 0.5f, 0.5f, 1f));
         }
 
         private void DrawEmptyDetails()
         {
             ImGui.Spacing();
             ImGui.Spacing();
-            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), "Beastmaster Journal");
+            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), Loc.T("Beastmaster Journal"));
             ImGui.Spacing();
-            ImGui.TextWrapped("Select a creature card to view its habitat, abilities, and collection details.");
+            ImGui.TextWrapped(Loc.T("Select a creature card to view its habitat, abilities, and collection details."));
         }
 
         private void DrawCrucibleTop(int id, BeastData beast, Vector4 elementColor)
@@ -559,16 +599,16 @@ namespace BeastieBuddy.Windows
             }
 
             ImGui.TableNextColumn();
-            ImGui.TextDisabled($"[{beast.Classification}]");
+            ImGui.TextDisabled($"[{Loc.T(beast.Classification)}]");
             ImGui.SameLine();
-            ImGui.TextColored(elementColor, $"[{beast.AutoAttackElement}]");
+            ImGui.TextColored(elementColor, $"[{Loc.T(beast.AutoAttackElement)}]");
             ImGui.SameLine();
-            ImGui.TextColored(new Vector4(0.9f, 0.8f, 0.4f, 1f), $"[Feed Cap: {beast.Rank25Attributes?.Satiety ?? 0}]");
+            ImGui.TextColored(new Vector4(0.9f, 0.8f, 0.4f, 1f), Loc.F("[Feed Cap: {0}]", beast.Rank25Attributes?.Satiety ?? 0));
 
             if (beast.Rank25Attributes != null)
             {
                 ImGui.SetNextItemWidth(-1);
-                ImGui.SliderInt("##crucible_rank", ref selectedRank, 1, 25, "Crucible Rank: %d");
+                ImGui.SliderInt("##crucible_rank", ref selectedRank, 1, 25, Loc.T("Crucible Rank: %d"));
 
                 var attrs = beast.Rank25Attributes;
                 DrawStatBar("STR", attrs.Strength, new Vector4(1f, 0.42f, 0.42f, 1f), false, false);
@@ -582,7 +622,7 @@ namespace BeastieBuddy.Windows
         private void DrawStatBar(string label, int r25Val, Vector4 color, bool isCon, bool isDef)
         {
             int stat = GetCrucibleStat(r25Val, selectedRank, isCon, isDef);
-            ImGui.TextDisabled(label);
+            ImGui.TextDisabled(Loc.T(label));
             ImGui.SameLine(45);
 
             using (ImRaii.PushColor(ImGuiCol.PlotHistogram, color))
@@ -621,7 +661,7 @@ namespace BeastieBuddy.Windows
             ImGui.GetWindowDrawList().AddRect(position, position + size, ImGui.ColorConvertFloat4ToU32(color), 8, ImDrawFlags.None, 1);
 
             ImGui.Dummy(new Vector2(0, 4));
-            ImGui.TextColored(color, title);
+            ImGui.TextColored(color, Loc.T(title));
             ImGui.SameLine();
             ImGui.Text(value);
             ImGui.Dummy(new Vector2(0, 5));
@@ -643,8 +683,8 @@ namespace BeastieBuddy.Windows
                     if (headerTable)
                     {
                         float nameWidth = ImGui.CalcTextSize(name).X + (ImGui.GetStyle().CellPadding.X * 2) + 15f;
-                        ImGui.TableSetupColumn("Title", ImGuiTableColumnFlags.WidthStretch);
-                        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthFixed, nameWidth);
+                        ImGui.TableSetupColumn(Loc.T("Title"), ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn(Loc.T("Name"), ImGuiTableColumnFlags.WidthFixed, nameWidth);
                         ImGui.TableNextRow();
 
                         ImGui.TableNextColumn();
@@ -655,7 +695,7 @@ namespace BeastieBuddy.Windows
                         }
 
                         ImGui.SetWindowFontScale(1.15f);
-                        ImGui.TextColored(color, title);
+                        ImGui.TextColored(color, Loc.T(title));
                         
                         ImGui.TableNextColumn();
                         ImGui.Text(name);
@@ -794,7 +834,7 @@ namespace BeastieBuddy.Windows
             int captured = configuration.TamedBeasts.Count;
             int total = bestiaryManager.Data.Beasts.Count;
 
-            ImGui.Text($"Collected: {captured}/{total}");
+            ImGui.Text(Loc.F("Collected: {0}/{1}", captured, total));
             var counts = new Dictionary<string, int>();
 
             foreach (var beast in bestiaryManager.Data.Beasts)
@@ -812,7 +852,7 @@ namespace BeastieBuddy.Windows
 
             foreach (var item in counts)
             {
-                ImGui.TextColored(GetElementColor(item.Key), $"{item.Key}: {item.Value}");
+                ImGui.TextColored(GetElementColor(item.Key), $"{Loc.T(item.Key)}: {item.Value}");
             }
         }
 

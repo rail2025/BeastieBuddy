@@ -1,22 +1,23 @@
+using BeastieBuddy.Localization;
 using BeastieBuddy.Data;
-using BeastieBuddy.VfxSystem;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game;
+using Dalamud.Plugin.Services;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
-using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using Lumina.Excel.Sheets;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Diagnostics;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using static Dalamud.Interface.Utility.Raii.ImRaii;
-using MapLinkPayload = Dalamud.Game.Text.SeStringHandling.Payloads.MapLinkPayload;
 
 namespace BeastieBuddy.Windows
 {
@@ -27,72 +28,90 @@ namespace BeastieBuddy.Windows
 
         private string searchText = string.Empty;
         private BlueMageSpell? selectedSpell;
-        private readonly IDataManager dataManager;
-        private readonly List<BlueMageSpell> spells;
+        private sealed record Spellbook(List<BlueMageSpell> Spells, BlueMageNameIndex Names);
+        private readonly Task<Spellbook?> spellsTask;
+        internal Task Initialization => spellsTask;
         private readonly HashSet<int> learnedSpells = new();
-
-        // --- ADDED: Fields for game services ---
-        private readonly IGameGui gameGui;
-        private readonly Dictionary<string, (uint TerritoryTypeID, uint MapID)> zoneNameToIds;
-
         private readonly Action<string> switchToSearchTab;
+        private readonly Action<string, float, float> openMap;
 
-        private readonly BeaconController beaconController;
-
-        public BlueMageUI(IGameGui gameGui, IDataManager dataManager, Dictionary<string, (uint TerritoryTypeID, uint MapID)> zoneNameToIds, Action<string> switchToSearchTab, BeaconController beaconController)
+        internal BlueMageUI(Action<string> switchToSearchTab, Action<string, float, float> openMap,
+            IDataManager dataManager, Task prerequisite, CancellationToken token)
         {
-            this.gameGui = gameGui;
-            this.dataManager = dataManager;
-            this.zoneNameToIds = zoneNameToIds;
-
             this.switchToSearchTab = switchToSearchTab;
+            this.openMap = openMap;
 
-            this.beaconController = beaconController;
-
-            spells = new List<BlueMageSpell>();
-            try
+            // YAML deserialization is CPU-heavy on a cold load. It must not
+            // run in the framework constructor or the first draw callback.
+            spellsTask = Task.Run(async () =>
             {
-                var assembly = Assembly.GetExecutingAssembly();
-                using var stream = assembly.GetManifestResourceStream("BeastieBuddy.BlueMageSpells.yaml");
-                if (stream != null)
+                try
                 {
+                    await prerequisite.WaitAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    var timer = Stopwatch.StartNew();
+                    using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BeastieBuddy.BlueMageSpells.yaml");
+                    if (stream == null) return null;
                     using var reader = new StreamReader(stream);
-                    var yamlContent = reader.ReadToEnd();
-
+                    var yamlContent = await reader.ReadToEndAsync(token).ConfigureAwait(false);
                     var deserializer = new DeserializerBuilder()
                         .WithNamingConvention(PascalCaseNamingConvention.Instance)
                         .Build();
-
-                    spells = deserializer.Deserialize<List<BlueMageSpell>>(yamlContent);
+                    var spells = deserializer.Deserialize<List<BlueMageSpell>>(yamlContent);
+                    token.ThrowIfCancellationRequested();
+                    BlueMageNameIndex names;
+                    try { names = GameBlueMageNames.Build(dataManager, token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        Plugin.Log.Warning(ex, "[BlueMage] Could not resolve Blue Mage action IDs; using original spell names.");
+                        names = new BlueMageNameIndex(Array.Empty<BlueMageNameRow>());
+                    }
+                    token.ThrowIfCancellationRequested();
+                    var mapped = spells.Count(s => names.TryGet(s.Number, s.Name, out var row) && !string.IsNullOrWhiteSpace(row.German));
+                    Plugin.Log.Info($"[Startup] Blue Mage spellbook loaded in {timer.ElapsedMilliseconds} ms (background); {mapped}/{spells.Count} spell numbers mapped to official localized action IDs.");
+                    return new Spellbook(spells, names);
                 }
-            }
-            catch (System.Exception ex)
-            {
-                Plugin.Log.Error(ex, "Failed to load or parse BlueMageSpells.yaml");
-            }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
+                catch (Exception ex)
+                {
+                    if (!token.IsCancellationRequested) Plugin.Log.Error(ex, "Failed to load or parse BlueMageSpells.yaml");
+                    return null;
+                }
+            });
         }
 
         public void Draw()
         {
+            if (!spellsTask.IsCompleted)
+            {
+                ImGui.Text(Loc.T("Loading Blue Mage spellbook..."));
+                return;
+            }
+            if (!spellsTask.IsCompletedSuccessfully || spellsTask.Result is not { } book)
+            {
+                ImGui.Text(Loc.T("The Blue Mage spellbook could not be loaded."));
+                return;
+            }
             if (selectedSpell != null)
             {
-                DrawDetailView();
+                DrawDetailView(book.Names);
             }
             else
             {
-                DrawListView();
+                DrawListView(book.Spells, book.Names);
             }
         }
 
-        private void DrawListView()
+        private void DrawListView(List<BlueMageSpell> spells, BlueMageNameIndex names)
         {
-            ImGui.InputTextWithHint("##bluSearch", "Search spells...", ref searchText, 100);
+            ImGui.InputTextWithHint("##bluSearch", Loc.T("Search spells..."), ref searchText, 100);
 
-            if (ImGui.RadioButton("All", currentFilter == FilterState.All)) currentFilter = FilterState.All;
+            if (ImGui.RadioButton(Loc.Label("All"), currentFilter == FilterState.All)) currentFilter = FilterState.All;
             ImGui.SameLine();
-            if (ImGui.RadioButton("Learned", currentFilter == FilterState.Learned)) currentFilter = FilterState.Learned;
+            if (ImGui.RadioButton(Loc.Label("Learned"), currentFilter == FilterState.Learned)) currentFilter = FilterState.Learned;
             ImGui.SameLine();
-            if (ImGui.RadioButton("Not Learned", currentFilter == FilterState.NotLearned)) currentFilter = FilterState.NotLearned;
+            if (ImGui.RadioButton(Loc.Label("Not Learned"), currentFilter == FilterState.NotLearned)) currentFilter = FilterState.NotLearned;
 
             ImGui.Separator();
 
@@ -100,7 +119,7 @@ namespace BeastieBuddy.Windows
             {
                 var filteredSpells = spells.Where(s =>
                 {
-                    bool searchMatch = string.IsNullOrWhiteSpace(searchText) || s.Name.ToLower().Contains(searchText.ToLower());
+                    bool searchMatch = string.IsNullOrWhiteSpace(searchText) || names.Matches(s.Number, s.Name, searchText);
                     if (!searchMatch) return false;
 
                     return currentFilter switch
@@ -123,7 +142,7 @@ namespace BeastieBuddy.Windows
                     }
 
                     ImGui.SameLine();
-                    if (ImGui.Selectable($"{spell.Number}. {spell.Name}"))
+                    if (ImGui.Selectable($"{spell.Number}. {SpellName(spell, names)}###spell_{spell.Number}"))
                     {
                         selectedSpell = spell;
                     }
@@ -132,82 +151,61 @@ namespace BeastieBuddy.Windows
             }
         }
 
-        private void DrawDetailView()
+        private static string SourceName(SpellSource source) => source.Type == "Default" ? Loc.T(source.Name) : Plugin.GameNames.Mob(source.Name);
+        private static string SourceLocation(SpellSource source) => source.Type == "Default" ? Loc.T(source.Location) : Plugin.GameNames.Location(source.Location);
+
+        private static string SpellName(BlueMageSpell spell, BlueMageNameIndex names) =>
+            names.Display(spell.Number, spell.Name, Loc.Language == ClientLanguage.German);
+
+        private void DrawDetailView(BlueMageNameIndex names)
         {
-            if (ImGui.Button("← Back to Spell List"))
+            if (ImGui.Button(Loc.Label("← Back to Spell List")))
             {
                 selectedSpell = null;
                 return;
             }
 
             ImGui.Separator();
-            ImGui.Text($"{selectedSpell!.Number}. {selectedSpell.Name}");
+            ImGui.Text($"{selectedSpell!.Number}. {SpellName(selectedSpell, names)}");
             ImGui.TextWrapped(selectedSpell.Description);
             ImGui.Separator();
 
             foreach (var source in selectedSpell.Sources)
             {
-                ImGui.Text(source.Type);
-                ImGui.BulletText($"Source: {source.Name}");
-                ImGui.BulletText($"Location: {source.Location}");
+                ImGui.Text(Loc.T(source.Type));
+                ImGui.BulletText(Loc.F("Source: {0}", SourceName(source)));
+                ImGui.BulletText(Loc.F("Location: {0}", SourceLocation(source)));
 
                 if (source.Type == "Open World")
                 {
                     if (source.X != 0 || source.Y != 0)
                     {
-                        ImGui.BulletText($"Coordinates: ({source.X:F1}, {source.Y:F1})");
-                        if (ImGui.Button($"Show on Map##{source.Name}{source.Location}"))
+                        ImGui.BulletText(Loc.F("Coordinates: ({0:F1}, {1:F1})", source.X, source.Y));
+                        if (ImGui.Button(Loc.Label("Show on Map", $"map_{source.Name}_{source.Location}_{source.X}_{source.Y}")))
                         {
-                            if (zoneNameToIds.TryGetValue(source.Location, out var ids))
-                            {
-                                var mapLink = new MapLinkPayload(ids.TerritoryTypeID, ids.MapID, (float)source.X, (float)source.Y);
-                                try
-                                {
-                                    unsafe
-                                    {
-                                        var agent = AgentMap.Instance();
-                                        if (agent != null)
-                                        {
-                                            float internalX = mapLink.RawX / 1000.0f;
-                                            float internalY = mapLink.RawY / 1000.0f;
-
-                                            Plugin.Log.Info($"[MapDebug] RawX: {mapLink.RawX} -> Float: {internalX}");
-
-                                            agent->FlagMarkerCount = 0;
-                                            agent->SetFlagMapMarker(ids.TerritoryTypeID, ids.MapID, internalX, internalY, 60561);
-                                            agent->OpenMap(ids.MapID, ids.TerritoryTypeID, null, FFXIVClientStructs.FFXIV.Client.UI.Agent.MapType.FlagMarker);
-                                        }
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    Plugin.Log.Error(ex, "[BeastieBuddy] AgentMap Vector3 call failed.");
-                                }
-                                beaconController.Spawn(mapLink);
-                            
-                        }
+                            openMap(source.Location, source.X, source.Y);
                         }
                     }
                     else
                     {
-                        if (ImGui.Button($"Find Spawn Points##{source.Name}{source.Location}"))
+                        if (ImGui.Button(Loc.Label("Find Spawn Points", $"find_{source.Name}_{source.Location}")))
                         {
                             switchToSearchTab(source.Name);
                         }
                         if (ImGui.IsItemHovered())
                         {
-                            ImGui.SetTooltip("Switches to the Beastie Search tab to find possible spawn locations.");
+                            ImGui.SetTooltip(Loc.T("Switches to the Beastie Search tab to find possible spawn locations."));
                         }
                     }
                 }
                 else if (source.Type == "Dungeon" || source.Type == "Trial" || source.Type == "Raid")
                 {
-                    if (ImGui.Button($"Link in Chat##{source.Name}{source.Location}"))
+                    if (ImGui.Button(Loc.Label("Link in Chat", $"chat_{source.Name}_{source.Location}")))
                     {
                         var chatMessage = new XivChatEntry
                         {
                             Message = new SeStringBuilder()
-                                .Append($"[BeastieBuddy] Blue Mage spell '{selectedSpell.Name}' is learned from '{source.Name}' in '{source.Location}'.")
+                                .Append(Loc.F("[BeastieBuddy] Blue Mage spell '{0}' is learned from '{1}' in '{2}'.", SpellName(selectedSpell, names), SourceName(source), SourceLocation(source)))
                                 .Build()
                         };
                         Plugin.ChatGui.Print(chatMessage);

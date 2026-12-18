@@ -1,3 +1,4 @@
+using BeastieBuddy.Localization;
 #pragma warning disable CA1416
 
 using System;
@@ -33,29 +34,29 @@ namespace BeastieBuddy.Windows
         public override void Draw()
         {
             var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0.0";
-            ImGui.Text($"Version: {version}");
-            ImGui.Text("Release Date: 7/22/2025");
+            ImGui.Text(Loc.F("Version: {0}", version));
+            ImGui.TextWrapped(Loc.T("Release Date: 7/22/2025"));
             ImGui.Separator();
             ImGui.Spacing();
 
-            ImGui.Text("Created by: rail");
-            ImGui.Text("VFX Beacon system adapted from NorthStar by Pistachio Herald.");
-            ImGui.Text("With special thanks to the Dalamud Discord community.");
-            ImGui.Text("Check out my other projects on github.com/rail2025/");
-            ImGui.Text("AetherBlackbox, AetherDraw, OBStoABB, and more.");
+            ImGui.TextWrapped(Loc.T("Created by: rail"));
+            ImGui.TextWrapped(Loc.T("VFX Beacon system adapted from NorthStar by Pistachio Herald."));
+            ImGui.TextWrapped(Loc.T("With special thanks to the Dalamud Discord community."));
+            ImGui.TextWrapped(Loc.T("Check out my other projects on github.com/rail2025/"));
+            ImGui.TextWrapped(Loc.T("AetherBlackbox, AetherDraw, OBStoABB, and more."));
 
             ImGui.Spacing();
             ImGui.Separator();
             ImGui.Spacing();
 
             float buttonWidth = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2;
-            float buttonHeight = ImGui.CalcTextSize("Bug Report").Y + ImGui.GetStyle().FramePadding.Y * 2;
+            float buttonHeight = ImGui.CalcTextSize(Loc.T("Bug Report")).Y + ImGui.GetStyle().FramePadding.Y * 2;
 
             // Bug Report Button
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.1f, 0.4f, 0.1f, 1.0f));
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.1f, 0.5f, 0.1f, 1.0f));
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.2f, 0.6f, 0.2f, 1.0f));
-            if (ImGui.Button("Bug Report", new Vector2(buttonWidth, buttonHeight)))
+            if (ImGui.Button(Loc.Label("Bug Report"), new Vector2(buttonWidth, buttonHeight)))
             {
                 Util.OpenLink("https://github.com/rail2025/BeastieBuddy/issues");
             }
@@ -63,7 +64,7 @@ namespace BeastieBuddy.Windows
 
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip("Opens the GitHub Issues page in your browser.");
+                ImGui.SetTooltip(Loc.T("Opens the GitHub Issues page in your browser."));
             }
 
             ImGui.SameLine();
@@ -73,7 +74,7 @@ namespace BeastieBuddy.Windows
             ImGui.PushStyleColor(ImGuiCol.Button, buttonColor);
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, buttonColor * 1.2f);
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, buttonColor * 0.8f);
-            if (ImGui.Button("Donate (Ko-fi)", new Vector2(buttonWidth, buttonHeight)))
+            if (ImGui.Button(Loc.Label("Donate (Ko-fi)"), new Vector2(buttonWidth, buttonHeight)))
             {
                 Util.OpenLink("https://ko-fi.com/rail2025");
             }
@@ -81,7 +82,7 @@ namespace BeastieBuddy.Windows
 
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip("Support the developer!");
+                ImGui.SetTooltip(Loc.T("Support the developer!"));
             }
         }
     }

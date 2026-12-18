@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 namespace BeastieBuddy.Windows
@@ -22,7 +24,8 @@ namespace BeastieBuddy.Windows
 
         private readonly HttpClient httpClient;
         private bool useBackupServer = false;
-        private bool isRenderServerWarmedUp = false;
+        private readonly CancellationTokenSource shutdown = new();
+        private readonly SearchRequestCache<ServerResponseWrapper> searchCache = new(TimeSpan.FromSeconds(30));
 
         private const string CloudflareUrl = "https://aetherdraw-server.onrender.com"; // Replace with cloudflare if render dies
         private const string RenderUrl = "https://aetherdraw-server.onrender.com";
@@ -32,77 +35,73 @@ namespace BeastieBuddy.Windows
             httpClient = new HttpClient();
         }
 
-        public async Task<List<MobData>?> SearchAsync(string query, System.Threading.CancellationToken cancellationToken)
+        public async Task<List<MobData>?> SearchAsync(string query, CancellationToken cancellationToken)
         {
-            // Warm up Render server on the first search of the session, hopefully not needed if server self pings work
-            if (!isRenderServerWarmedUp)
-            {
-                _ = httpClient.GetAsync($"{RenderUrl}/beastiebuddy/search?query=warmup", cancellationToken);
-                isRenderServerWarmedUp = true;
-            }
-
-            var primaryUrl = useBackupServer ? RenderUrl : CloudflareUrl;
-            var backupUrl = RenderUrl;
-
             try
             {
-                Plugin.Log.Info($"Request URL: {primaryUrl}/beastiebuddy/search?query={Uri.EscapeDataString(query)}");
-                var response = await httpClient.GetAsync($"{primaryUrl}/beastiebuddy/search?query={Uri.EscapeDataString(query)}", cancellationToken);
+                var response = await searchCache.GetAsync(query, () => FetchSearchAsync(query.Trim()), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (response == null) return null;
 
-                Plugin.Log.Info($"HTTP Status: {(int)response.StatusCode} ({response.StatusCode})");
-
-                var body = await response.Content.ReadAsStringAsync(cancellationToken);
-
-                // Check for rate-limit or other server issues
-                if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests || !response.IsSuccessStatusCode)
+                LastMessage = response.Message;
+                IsLastMessageRare = response.IsRare;
+                // The caller resolves map IDs on these objects, so do not mutate a shared cache entry.
+                return response.Results?.Take(25).Select(mob => new MobData
                 {
-                    if (!useBackupServer) // Avoid switching if already on backup
-                    {
-                        useBackupServer = true;
-                        Plugin.Log.Warning("Cloudflare limit likely reached. Failing over to Render server.");
-                        response = await httpClient.GetAsync($"{backupUrl}/beastiebuddy/search?query={Uri.EscapeDataString(query)}", cancellationToken);
-                    }
-                }
-
-                if (response.IsSuccessStatusCode)
-                {
-                    // Check for the custom failover header
-                    if (response.Headers.TryGetValues("X-Use-Backup", out var values) && values.FirstOrDefault() == "true")
-                    {
-                        if (!useBackupServer)
-                        {
-                            useBackupServer = true;
-                            Plugin.Log.Info("Received proactive failover signal. Switching to Render server.");
-                        }
-                    }
-
-                    var json = await response.Content.ReadAsStringAsync(cancellationToken);
-                    var wrapper = JsonConvert.DeserializeObject<ServerResponseWrapper>(json);
-
-                    if (wrapper != null)
-                    {
-                        LastMessage = wrapper.Message;
-                        IsLastMessageRare = wrapper.IsRare;
-                        return wrapper.Results?.Take(25).ToList() ?? new List<MobData>();
-                    }
-                }
+                    Name = mob.Name,
+                    Zone = mob.Zone,
+                    X = mob.X,
+                    Y = mob.Y,
+                    MapID = mob.MapID,
+                    TerritoryTypeID = mob.TerritoryTypeID
+                }).ToList() ?? new List<MobData>();
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
-                // For faster typers
                 return null;
             }
-            catch (HttpRequestException ex)
+        }
+
+        private async Task<ServerResponseWrapper?> FetchSearchAsync(string query)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var token = timeout.Token;
+            var primaryUrl = useBackupServer ? RenderUrl : CloudflareUrl;
+            // Do not retry the same endpoint: currently both configured URLs point to Render.
+            var urls = new[] { primaryUrl, RenderUrl }.Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var url in urls)
             {
-                Plugin.Log.Error(ex, "HTTP request failed.");
-                if (!useBackupServer)
+                try
                 {
-                    useBackupServer = true;
-                    Plugin.Log.Warning("Primary server failed. Attempting search on backup server.");
-                    return await SearchAsync(query, cancellationToken); // Retry on backup
+                    var requestUrl = $"{url}/beastiebuddy/search?query={Uri.EscapeDataString(query)}";
+                    Plugin.Log.Info($"Request URL: {requestUrl}");
+                    var watch = Stopwatch.StartNew();
+                    using var response = await httpClient.GetAsync(requestUrl, token).ConfigureAwait(false);
+                    Plugin.Log.Info($"HTTP Status: {(int)response.StatusCode} ({response.StatusCode}), {watch.ElapsedMilliseconds} ms");
+                    if (!response.IsSuccessStatusCode)
+                        continue;
+
+                    if (response.Headers.TryGetValues("X-Use-Backup", out var values) && values.FirstOrDefault() == "true")
+                        useBackupServer = true;
+                    if (url == RenderUrl && primaryUrl != RenderUrl)
+                        useBackupServer = true;
+
+                    var json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                    return JsonConvert.DeserializeObject<ServerResponseWrapper>(json);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!shutdown.IsCancellationRequested)
+                        Plugin.Log.Warning($"[BeastieBuddy] Search timed out after 10 seconds: {query}");
+                    return null;
+                }
+                catch (Exception ex) when (ex is HttpRequestException || ex is JsonException)
+                {
+                    Plugin.Log.Error(ex, $"Search request failed: {query}");
                 }
             }
-            return new List<MobData>(); // Return empty list on failure
+            return null;
         }
         public async Task<(string json, string etag)?> GetBestiaryAsync(string currentETag, System.Threading.CancellationToken cancellationToken)
         {
@@ -165,7 +164,9 @@ namespace BeastieBuddy.Windows
 
         public void Dispose()
         {
+            shutdown.Cancel();
             httpClient.Dispose();
+            shutdown.Dispose();
         }
     }
 }

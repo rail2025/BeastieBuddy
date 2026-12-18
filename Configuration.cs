@@ -1,3 +1,4 @@
+using BeastieBuddy.Localization;
 using Dalamud.Configuration;
 using Dalamud.Plugin;
 using System;
@@ -9,6 +10,7 @@ namespace BeastieBuddy;
 public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
+    public LanguagePreference Language { get; set; } = LanguagePreference.Automatic;
     public string BestiaryETag { get; set; } = string.Empty;
 
     public bool IsVfxEnabled { get; set; } = true;
@@ -23,6 +25,8 @@ public class Configuration : IPluginConfiguration
     //public bool SomePropertyToBeSavedAndWithADefault { get; set; } = true;
 
     public bool AutoTeleport { get; set; } = false;
+    public bool EnableNativeHuntingLog { get; set; } = true;
+    public bool OpenSearchOnHuntingLogClick { get; set; } = false;
     public bool UseCardLayout { get; set; } = false;
     public HashSet<int> TamedBeasts { get; set; } = new();
 

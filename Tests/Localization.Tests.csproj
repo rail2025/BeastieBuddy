@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Localization/BlueMageNameIndex.cs" Link="BlueMageNameIndex.cs" />
+    <Compile Include="../Localization/MobNameFormatting.cs" Link="MobNameFormatting.cs" />
+    <Compile Include="../Localization/NameIndex.cs" Link="NameIndex.cs" />
+    <Compile Include="../Localization/LanguagePreference.cs" Link="LanguagePreference.cs" />
+    <Compile Include="../Data/SearchRequestCache.cs" Link="SearchRequestCache.cs" />
+    <Compile Include="../Data/MapLocationIndex.cs" Link="MapLocationIndex.cs" />
+    <Compile Include="../Data/MapLocationCatalog.cs" Link="MapLocationCatalog.cs" />
+    <Compile Include="../Data/IndexStartup.cs" Link="IndexStartup.cs" />
+    <Compile Include="../Data/HuntingLogClickGesture.cs" Link="HuntingLogClickGesture.cs" />
+    <Compile Include="../Data/HuntingLogIndex.cs" Link="HuntingLogIndex.cs" />
+    <Compile Include="../Data/HuntingLogNavigation.cs" Link="HuntingLogNavigation.cs" />
+    <Compile Include="../Data/MobData.cs" Link="MobData.cs" />
+    <Compile Include="../VfxSystem/VfxActionQueue.cs" Link="VfxActionQueue.cs" />
+    <EmbeddedResource Include="../Localization/de.json" Link="de.json" />
+  </ItemGroup>
+</Project>

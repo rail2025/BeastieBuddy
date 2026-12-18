@@ -14,6 +14,7 @@ public unsafe class BeaconController : IDisposable
     public static bool FeatureGlobalLock = true;
 
     private Stopwatch LifetimeTimer { get; } = new();
+    private readonly object targetLock = new();
 
     private Plugin PluginInstance { get; }
     private Vfx? VfxEngine { get; set; }
@@ -66,31 +67,41 @@ public unsafe class BeaconController : IDisposable
 
     public void Spawn(MapLinkPayload mapLink)
     {
-        if (!FeatureGlobalLock || VfxEngine == null || !PluginInstance.Configuration.IsVfxEnabled) return;
+        lock (targetLock)
+        {
+            if (!FeatureGlobalLock || VfxEngine == null || !PluginInstance.Configuration.IsVfxEnabled) return;
 
-        ActiveTarget = mapLink;
-        CurrentState = BeaconState.None;
-
-        VfxEngine.QueueRemoveAll();
-        OnUpdate(Framework);
+            ActiveTarget = mapLink;
+            CurrentState = BeaconState.None;
+            LastUpdate = DateTime.MinValue;
+            VfxEngine.QueueRemoveAll();
+            // Evaluate the new target on the next framework update, not in UI callbacks.
+        }
     }
 
     public void Clear()
     {
-        ActiveTarget = null;
-        CurrentState = BeaconState.None;
-        VfxEngine?.QueueRemoveAll();
+        lock (targetLock)
+        {
+            ActiveTarget = null;
+            CurrentState = BeaconState.None;
+            LifetimeTimer.Reset();
+            VfxEngine?.QueueRemoveAll();
+        }
     }
 
     private void OnUpdate(IFramework framework)
     {
+        lock (targetLock)
+            UpdateBeacon();
+    }
+
+    private void UpdateBeacon()
+    {
         if (!PluginInstance.Configuration.IsVfxEnabled)
         {
-            if (CurrentState != BeaconState.None)
-            {
-                VfxEngine?.QueueRemoveAll();
-                CurrentState = BeaconState.None;
-            }
+            // Forget the target as well, even if it is out of range or has not spawned yet.
+            if (ActiveTarget != null || CurrentState != BeaconState.None) Clear();
             return;
         }
 
@@ -166,6 +177,12 @@ public unsafe class BeaconController : IDisposable
     public void Dispose()
     {
         Framework.Update -= OnUpdate;
-        VfxEngine?.Dispose();
+        lock (targetLock)
+        {
+            ActiveTarget = null;
+            CurrentState = BeaconState.None;
+            VfxEngine?.Dispose();
+            VfxEngine = null;
+        }
     }
 }

@@ -42,6 +42,8 @@
 
     <ItemGroup>
         <EmbeddedResource Include="BlueMageSpells.yaml" />
+        <EmbeddedResource Include="Localization\de.json" />
+        <Compile Remove="Tests\**\*.cs" />
     </ItemGroup>
 
     <ItemGroup>
